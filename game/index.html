@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Coast Grand Prix — a top-down racing game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1d2b1a; font-family: "Segoe UI", Verdana, sans-serif; }
+  #game-canvas { display: block; width: 100vw; height: 100vh; }
+
+  /* Top HUD bar — kept off the road, high contrast, readable at a glance. */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px;
+    background: rgba(12, 18, 12, 0.88);
+    border-bottom: 3px solid #ff6a1a;
+    color: #f5f5f5; z-index: 10;
+  }
+  #hud .game-title { font-size: 17px; font-weight: 800; letter-spacing: 1px; color: #ffd23f; white-space: nowrap; flex: none; }
+  #hud .game-title span { color: #ff6a1a; }
+  .stat {
+    background: #1a2a1a; border: 1px solid #4a6b4a; border-radius: 6px;
+    padding: 4px 10px; min-width: 88px; text-align: center; flex: none; white-space: nowrap;
+  }
+  .stat .label { font-size: 10px; letter-spacing: 2px; color: #9ec49a; }
+  .stat .value { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #hud-speed .value { color: #ffd23f; }
+  #hud-pos .value { color: #7fd4ff; }
+  #hud .spacer { flex: 1; }
+  .hud-btn {
+    background: #ff6a1a; color: #fff; border: none; border-radius: 6px;
+    padding: 8px 10px; font-size: 13px; font-weight: 700; cursor: pointer; flex: none; white-space: nowrap;
+  }
+  .hud-btn:hover { background: #ff8433; }
+  .hud-btn.secondary { background: #2f4a2f; }
+  .hud-btn.secondary:hover { background: #3d5c3d; }
+
+  #hud-message {
+    position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+    background: rgba(12, 18, 12, 0.9); color: #ffd23f;
+    font-size: 20px; font-weight: 700; padding: 8px 22px; border-radius: 8px;
+    border: 1px solid #ffd23f; z-index: 10;
+  }
+
+  #countdown {
+    position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%);
+    font-size: 150px; font-weight: 900; color: #ff6a1a;
+    text-shadow: 0 4px 0 #7a2c00, 0 0 40px rgba(255, 106, 26, 0.6);
+    z-index: 9; pointer-events: none;
+  }
+
+  .screen {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 14, 8, 0.55);
+  }
+  .panel {
+    background: #101a10; border: 3px solid #ff6a1a; border-radius: 14px;
+    padding: 30px 40px; max-width: 620px; text-align: center; color: #f5f5f5;
+    box-shadow: 0 12px 50px rgba(0, 0, 0, 0.6);
+  }
+  .panel h1 { font-size: 42px; color: #ffd23f; letter-spacing: 1px; margin-bottom: 6px; }
+  .panel h1 span { color: #ff6a1a; }
+  .panel h2 { font-size: 30px; color: #ffd23f; margin-bottom: 14px; }
+  .panel p { font-size: 16px; line-height: 1.55; color: #d8e6d8; margin-bottom: 12px; }
+  .panel .controls { font-size: 14px; color: #9ec49a; margin-bottom: 20px; }
+  .panel .controls b { color: #f5f5f5; }
+  .big-btn {
+    background: #ff6a1a; color: #fff; border: none; border-radius: 8px;
+    padding: 14px 34px; font-size: 20px; font-weight: 800; cursor: pointer;
+  }
+  .big-btn:hover { background: #ff8433; }
+  .big-btn.ghost { background: #2f4a2f; margin-left: 10px; }
+
+  table.results { width: 100%; border-collapse: collapse; margin: 10px 0 20px; font-size: 17px; }
+  table.results td, table.results th { padding: 7px 10px; text-align: left; border-bottom: 1px solid #2f4a2f; }
+  table.results th { color: #9ec49a; font-size: 12px; letter-spacing: 2px; }
+  table.results tr.player-row td { background: #2a3d1e; font-weight: 700; color: #ffd23f; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+
+  #help {
+    position: fixed; left: 12px; bottom: 12px; z-index: 10;
+    background: rgba(12, 18, 12, 0.8); color: #cfe3cf; font-size: 12px;
+    padding: 8px 12px; border-radius: 8px; line-height: 1.5;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<header id="hud">
+  <div class="game-title">EMBER COAST <span>GRAND PRIX</span></div>
+  <div class="stat"><div class="label">LAP</div><div class="value" id="hud-lap">LAP 1/3</div></div>
+  <div class="stat"><div class="label">SPEED</div><div class="value" id="hud-speed">0 km/h</div></div>
+  <div class="stat" id="hud-pos"><div class="label">POSITION</div><div class="value" id="hud-pos">POS 5/5</div></div>
+  <div class="stat"><div class="label">TIME</div><div class="value" id="hud-time">0:00.000</div></div>
+  <div class="stat"><div class="label">BEST LAP</div><div class="value" id="hud-best">--:--.---</div></div>
+  <div class="spacer"></div>
+  <button class="hud-btn secondary" id="btn-pause" type="button">Pause (P)</button>
+  <button class="hud-btn secondary" id="btn-mute" type="button">Sound: On (M)</button>
+  <button class="hud-btn" id="btn-restart" type="button">Restart (R)</button>
+</header>
+
+<div id="hud-message" class="hidden"></div>
+<div id="countdown" class="hidden">3</div>
+
+<div class="screen" id="screen-title">
+  <div class="panel">
+    <h1>EMBER COAST <span>GRAND PRIX</span></h1>
+    <p>Five cars, one coastal circuit, three laps. Brake early for the hairpin,
+    carry speed through the sweeper, and beat Tide, Fern, Plum and Solar to the
+    checkered flag.</p>
+    <p class="controls"><b>Drive:</b> Arrow keys or WASD &nbsp;·&nbsp; <b>Handbrake:</b> Space
+    &nbsp;·&nbsp; <b>Pause:</b> P &nbsp;·&nbsp; <b>Restart:</b> R &nbsp;·&nbsp; <b>Mute:</b> M</p>
+    <button class="big-btn" id="btn-start" type="button">Start Race</button>
+  </div>
+</div>
+
+<div class="screen hidden" id="screen-results">
+  <div class="panel">
+    <h2 id="results-title">Race Results</h2>
+    <table class="results">
+      <thead><tr><th>POS</th><th>DRIVER</th><th>TIME</th></tr></thead>
+      <tbody id="results-body"></tbody>
+    </table>
+    <button class="big-btn" id="btn-restart-results" type="button">Race Again</button>
+  </div>
+</div>
+
+<div class="screen hidden" id="screen-pause">
+  <div class="panel">
+    <h2>Paused</h2>
+    <p>Take a breath. The coast will wait.</p>
+    <button class="big-btn" id="btn-resume" type="button">Resume</button>
+    <button class="big-btn ghost" id="btn-restart-pause" type="button">Restart</button>
+  </div>
+</div>
+
+<div id="help">Arrows / WASD drive &nbsp;·&nbsp; Space handbrake &nbsp;·&nbsp; P pause &nbsp;·&nbsp; R restart &nbsp;·&nbsp; M mute</div>
+
+<script src="src/track.js"></script>
+<script src="src/car.js"></script>
+<script src="src/race.js"></script>
+<script src="src/render.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
